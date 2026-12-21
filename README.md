@@ -8,7 +8,8 @@
 - `assets/deadlines.js`: данъчен календар и iCalendar файл.
 - `assets/app.js`: връзка между формите и формулите.
 - `build.py`: генерира всички HTML страници, `sitemap.xml` и `robots.txt`.
-- `tests/`: тестове на формулите (`node tests/calc.test.js`, `node tests/deadlines.test.js`).
+- `tests/`: тестове на формулите (`node tests/calc.test.js`, `node tests/deadlines.test.js`) и `tests/og.js`, който рисува картинките за споделяне с Playwright.
+- `assets/fonts/`: шрифтът Onest (SIL Open Font License), качен на сайта, без връзка към Google Fonts.
 
 ## Обновяване
 

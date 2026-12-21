@@ -1,88 +1,191 @@
 /* Сметко: връзка между формите и изчисленията. */
-(function(){
+(function () {
   'use strict';
-  var S = window.Smetko;
-  var fmt = new Intl.NumberFormat('bg-BG',{minimumFractionDigits:2,maximumFractionDigits:2});
-  function eur(x){return fmt.format(x)+' €';}
-  function $(id){return document.getElementById(id);}
-  function val(id){var el=$(id); if(!el) return null; return el.type==='checkbox'?el.checked:String(el.value).replace(/\s/g,'').replace(',','.');}
-  function radio(name){var el=document.querySelector('input[name="'+name+'"]:checked');return el?el.value:null;}
-  function rows(list){return list.map(function(r){return '<tr'+(r[2]?' class="total"':'')+'><td>'+r[0]+'</td><td class="n">'+r[1]+'</td></tr>';}).join('');}
-  function bind(form, fn){ if(!form) return; form.addEventListener('input',fn); form.addEventListener('change',fn); form.addEventListener('submit',function(e){e.preventDefault();fn();}); fn(); }
-  function draftNote(p){ return p.draft?'<div class="note">'+p.note+'</div>':''; }
+  var S = window.Smetko, KD = window.SmetkoDeadlines;
+  var fmt = new Intl.NumberFormat('bg-BG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function eur(x) { return fmt.format(x) + '\u00a0€'; }
+  function bgn(x) { return fmt.format(x) + '\u00a0лв.'; }
+  function pct(x) { return fmt.format(x) + '%'; }
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function num(v) { return Number(String(v).replace(/\s|\u00a0/g, '').replace(',', '.')) || 0; }
 
-  bind($('f-zaplata'), function(){
-    var year=+val('year'), mode=radio('mode'), amount=+val('amount'), tzpb=+val('tzpb');
-    var r = mode==='net' ? S.netToGross(amount,{year:year,tzpb:tzpb}) : S.grossToNet(amount,{year:year,tzpb:tzpb});
-    var head = mode==='net' ? '<div class="big">'+eur(r.gross)+' <small>брутна заплата</small></div>' : '<div class="big">'+eur(r.net)+' <small>нетна заплата („на ръка“)</small></div>';
-    $('out').innerHTML = head + '<table>'+rows([
-      ['Брутна заплата',eur(r.gross)],
-      ['Осигурителен доход'+(r.insurableBase<r.gross?' (таван '+eur(r.params.maxInsurable)+')':''),eur(r.insurableBase)],
-      ['Осигуровки за сметка на работника ('+fmt.format(r.employeeRate)+'%)','−'+eur(r.employeeContrib)],
-      ['Данъчна основа',eur(r.taxable)],
-      ['Данък общ доход (10%)','−'+eur(r.tax)],
-      ['Нетна заплата',eur(r.net),1],
-      ['Осигуровки за сметка на работодателя ('+fmt.format(r.employerRate)+'%)',eur(r.employerContrib)],
-      ['Общ разход за работодателя',eur(r.totalCost),1]
-    ])+'</table>' + (r.belowMinWage?'<div class="note">Сумата е под минималната работна заплата за '+year+' г. ('+eur(r.params.minWage)+') при пълно работно време.</div>':'') + draftNote(r.params);
+  function fieldsOf(form) { return Array.prototype.slice.call(form.querySelectorAll('input,select')).filter(function (e) { return e.name || e.id; }); }
+  function read(form) {
+    var o = {};
+    fieldsOf(form).forEach(function (e) {
+      var k = e.name || e.id;
+      if (e.type === 'radio') { if (e.checked) o[k] = e.value; }
+      else if (e.type === 'checkbox') { if (e.name) { o[k] = o[k] || []; if (e.checked) o[k].push(e.value); } else o[k] = e.checked; }
+      else o[k] = e.value;
+    });
+    return o;
+  }
+  function write(form, o) {
+    fieldsOf(form).forEach(function (e) {
+      var k = e.name || e.id; if (!(k in o)) return;
+      var v = o[k];
+      if (e.type === 'radio') e.checked = (e.value === v);
+      else if (e.type === 'checkbox') e.checked = e.name ? String(v).split(',').indexOf(e.value) >= 0 : (v === true || v === 'true' || v === '1');
+      else e.value = v;
+    });
+  }
+  function toQuery(o) { return Object.keys(o).map(function (k) { var v = Array.isArray(o[k]) ? o[k].join(',') : o[k]; return encodeURIComponent(k) + '=' + encodeURIComponent(v); }).join('&'); }
+  function store(key, o) { try { localStorage.setItem('smetko:' + key, JSON.stringify(o)); } catch (e) {} }
+  function load(key) { try { return JSON.parse(localStorage.getItem('smetko:' + key) || 'null'); } catch (e) { return null; } }
+  function toast(msg) { var t = $('toast'); if (!t) return; t.textContent = msg; t.classList.add('on'); setTimeout(function () { t.classList.remove('on'); }, 1800); }
+
+  function rows(list) { return list.map(function (r) { return '<tr' + (r[2] ? ' class="total"' : '') + '><td>' + r[0] + '</td><td class="n">' + r[1] + '</td></tr>'; }).join(''); }
+  function head(label, value) { return '<div class="big-l">' + label + '</div><div class="big">' + value + '</div>'; }
+  function bar(parts) {
+    var total = parts.reduce(function (a, p) { return a + Math.max(0, p[1]); }, 0) || 1;
+    return '<div class="bar" role="img" aria-label="' + esc(parts.map(function (p) { return p[0] + ' ' + Math.round(p[1] / total * 100) + '%'; }).join(', ')) + '">' +
+      parts.map(function (p) { return '<span style="width:' + (Math.max(0, p[1]) / total * 100).toFixed(2) + '%;background:' + p[2] + '"></span>'; }).join('') + '</div>' +
+      '<div class="legend">' + parts.map(function (p) { return '<span><b style="background:' + p[2] + '"></b>' + p[0] + ' ' + Math.round(p[1] / total * 100) + '%</span>'; }).join('') + '</div>';
+  }
+  function draftNote(p) { return p && p.draft ? '<div class="note">' + esc(p.note) + '</div>' : ''; }
+
+  var R = {
+    zaplata: function (v) {
+      var o = { year: +v.year, tzpb: num(v.tzpb) };
+      var r = v.mode === 'net' ? S.netToGross(num(v.amount), o) : S.grossToNet(num(v.amount), o);
+      return (v.mode === 'net' ? head('Нужна брутна заплата', eur(r.gross)) : head('Нетна заплата („на ръка“)', eur(r.net))) +
+        bar([['На ръка', r.net, 'var(--net)'], ['Осигуровки', r.employeeContrib, 'var(--contrib)'], ['Данък', r.tax, 'var(--tax)'], ['Осигуровки от работодателя', r.employerContrib, 'var(--er)']]) +
+        '<table>' + rows([
+          ['Брутна заплата', eur(r.gross)],
+          ['Осигурителен доход' + (r.insurableBase < r.gross ? ' (таван ' + eur(r.params.maxInsurable) + ')' : ''), eur(r.insurableBase)],
+          ['Осигуровки на работника (' + pct(r.employeeRate) + ')', '−' + eur(r.employeeContrib)],
+          ['Данъчна основа', eur(r.taxable)],
+          ['Данък общ доход (10%)', '−' + eur(r.tax)],
+          ['Нетна заплата', eur(r.net), 1],
+          ['Осигуровки от работодателя (' + pct(r.employerRate) + ')', eur(r.employerContrib)],
+          ['Общ разход за работодателя', eur(r.totalCost), 1]]) + '</table>' +
+        (r.belowMinWage ? '<div class="note">Сумата е под минималната работна заплата за ' + v.year + ' г. (' + eur(r.params.minWage) + ') при пълно работно време.</div>' : '') + draftNote(r.params);
+    },
+    samo: function (v) {
+      var r = S.selfInsurance(num(v.amount), { year: +v.year, withSickness: v.sick === true });
+      return head('Осигуровки на месец', eur(r.monthly)) + '<table>' + rows([
+        ['Осигурителен доход' + (r.adjusted ? ' (коригиран до допустимите граници)' : ''), eur(r.base)],
+        ['Фонд „Пенсии“ (14,8%)', eur(r.parts.pension)], ['Универсален пенсионен фонд (5%)', eur(r.parts.upf)],
+        ['Здравно осигуряване (8%)', eur(r.parts.health)],
+        ['Общо заболяване и майчинство (3,5%)', r.parts.sickness ? eur(r.parts.sickness) : 'не е избрано'],
+        ['Общо на месец (' + pct(r.rate) + ')', eur(r.monthly), 1], ['Общо за година', eur(r.yearly), 1]]) + '</table>' +
+        '<p class="hint">Допустим осигурителен доход за ' + v.year + ' г.: от ' + eur(r.params.minSelfInsurable) + ' до ' + eur(r.params.maxInsurable) + ' на месец.</p>' + draftNote(r.params);
+    },
+    svobodna: function (v) {
+      var r = S.freelanceTax(num(v.amount), { npr: +v.npr, contributions: num(v.contrib) });
+      return head('Годишен данък', eur(r.tax)) +
+        bar([['Остават ви', r.net, 'var(--net)'], ['Осигуровки', r.contributions, 'var(--contrib)'], ['Данък', r.tax, 'var(--tax)']]) +
+        '<table>' + rows([['Годишен доход', eur(r.income)], ['Признати разходи (' + r.npr + '%)', '−' + eur(r.expenses)],
+          ['Осигуровки', '−' + eur(r.contributions)], ['Облагаем доход', eur(r.taxBase)], ['Данък (10%)', eur(r.tax), 1],
+          ['Остават ви след осигуровки и данък', eur(r.net), 1], ['Ефективна данъчна ставка', pct(r.effectiveRate)]]) + '</table>';
+    },
+    dds: function (v) {
+      var r = S.vat(num(v.amount), { rate: +v.rate, mode: v.mode });
+      return head(v.mode === 'remove' ? 'Сума без ДДС' : 'Сума с ДДС', eur(v.mode === 'remove' ? r.net : r.gross)) +
+        '<table>' + rows([['Сума без ДДС', eur(r.net)], ['ДДС (' + r.rate + '%)', eur(r.vat)], ['Сума с ДДС', eur(r.gross), 1]]) + '</table>';
+    },
+    kredit: function (v) {
+      var r = S.loan(num(v.amount), num(v.rate), num(v.months));
+      var sched = r.schedule.map(function (s) { return '<tr><td>' + s.month + '</td><td class="n">' + fmt.format(s.payment) + '</td><td class="n">' + fmt.format(s.principal) + '</td><td class="n">' + fmt.format(s.interest) + '</td><td class="n">' + fmt.format(s.balance) + '</td></tr>'; }).join('');
+      return head('Месечна вноска', eur(r.payment)) + bar([['Главница', num(v.amount), 'var(--net)'], ['Лихва', r.totalInterest, 'var(--tax)']]) +
+        '<table>' + rows([['Обща лихва', eur(r.totalInterest)], ['Общо платено', eur(r.totalPaid), 1]]) + '</table>' +
+        '<details><summary>Погасителен план (' + r.schedule.length + ' вноски)</summary><div class="sched"><table><thead><tr><th>Месец</th><th class="n">Вноска</th><th class="n">Главница</th><th class="n">Лихва</th><th class="n">Остатък</th></tr></thead><tbody>' + sched + '</tbody></table></div></details>';
+    },
+    evro: function (v) {
+      var r = S.bgnEur(num(v.amount), v.mode);
+      return head(v.mode === 'eur2bgn' ? 'В лева' : 'В евро', v.mode === 'eur2bgn' ? bgn(r.to) : eur(r.to)) +
+        '<table>' + rows([['Въведена сума', v.mode === 'eur2bgn' ? eur(r.from) : bgn(r.from)], ['Фиксиран курс', '1 € = 1,95583 лв.'], ['Резултат', v.mode === 'eur2bgn' ? bgn(r.to) : eur(r.to), 1]]) + '</table>';
+    },
+    bolnichni: function (v) {
+      var r = S.sickPay(num(v.amount), num(v.days), { year: +v.year, daysPerMonth: num(v.dpm) || 21 });
+      return head('Общо обезщетение', eur(r.total)) + '<table>' + rows([
+        ['Работодател, първите ' + r.employerDays + ' дни (70%)', eur(r.employer)], ['Дневно от работодателя', eur(r.employerDaily)],
+        ['НОИ, ' + r.noiDays + ' дни (80%' + (r.noiCappedByNet ? ', ограничено до нетното' : '') + ')', eur(r.noi)], ['Дневно от НОИ', eur(r.noiDaily)],
+        ['Общо', eur(r.total), 1], ['Разлика спрямо нетната заплата за тези дни', '−' + eur(r.lostVsNet)]]) + '</table>';
+    },
+    maichinstvo: function (v) {
+      var r = S.maternity(num(v.amount), { year: +v.year, daysPerMonth: num(v.dpm) || 21 });
+      var lim = { net: 'ограничено до средното нетно възнаграждение', min: 'вдигнато до минималната работна заплата', none: '90% от брутното' }[r.limitedBy];
+      return head('Обезщетение за пълен месец (първа година)', eur(r.monthly)) + '<table>' + rows([
+        ['Дневно обезщетение (' + lim + ')', eur(r.daily)], ['За месец с ' + (num(v.dpm) || 21) + ' работни дни', eur(r.monthly), 1],
+        ['Втора година, без работа', eur(r.secondYear.full) + ' / месец'], ['Втора година, ако се върнете на работа', eur(r.secondYear.working) + ' / месец']]) + '</table>' +
+        (r.secondYear.draft ? '<div class="note">Сумите за втората година за 2027 г. (450 € и 337,50 €) са по проекта на бюджета на ДОО.</div>' : '');
+    },
+    naem: function (v) {
+      var r = S.rentTax(num(v.amount), num(v.months));
+      return head('Годишен данък', eur(r.tax)) + bar([['Остават ви', r.net, 'var(--net)'], ['Данък', r.tax, 'var(--tax)']]) + '<table>' + rows([
+        ['Годишен наем', eur(r.annual)], ['Признати разходи (10%)', '−' + eur(r.expenses)], ['Облагаем доход', eur(r.taxBase)],
+        ['Данък (10%)', eur(r.tax), 1], ['Авансово на тримесечие (I–III)', eur(r.quarterlyAdvance)], ['Ефективна ставка', pct(r.effectiveRate)]]) + '</table>';
+    },
+    spestyavania: function (v) {
+      var r = S.savings(num(v.initial), num(v.monthly), num(v.rate), num(v.years));
+      var tbl = r.byYear.map(function (y) { return '<tr><td>' + Math.ceil(y.month / 12) + '</td><td class="n">' + fmt.format(y.paid) + '</td><td class="n">' + fmt.format(y.balance) + '</td></tr>'; }).join('');
+      return head('Натрупана сума', eur(r.balance)) + bar([['Вложено', r.paid, 'var(--net)'], ['Лихва', r.interest, 'var(--pink)']]) +
+        '<table>' + rows([['Вложени пари', eur(r.paid)], ['Спечелена лихва (преди данък)', eur(r.interest)], ['Крайна сума', eur(r.balance), 1]]) + '</table>' +
+        '<details><summary>По години</summary><div class="sched"><table><thead><tr><th>Година</th><th class="n">Вложено</th><th class="n">Сума</th></tr></thead><tbody>' + tbl + '</tbody></table></div></details>';
+    },
+    procent: function (v) {
+      var a = num(v.a), b = num(v.b), r = S.percent(v.mode, a, b);
+      var txt = v.mode === 'of' ? fmt.format(a) + '% от ' + fmt.format(b) + ' е' : v.mode === 'share' ? fmt.format(a) + ' е от ' + fmt.format(b) : 'Промяна от ' + fmt.format(a) + ' на ' + fmt.format(b);
+      return head(txt, v.mode === 'of' ? fmt.format(r) : (r > 0 && v.mode === 'change' ? '+' : '') + pct(r));
+    },
+    kalendar: function (v) {
+      var list = KD.build(+v.year, v.prof || []); window.__smetkoList = list;
+      var t = new Date(), today = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+      var dfmt = new Intl.DateTimeFormat('bg-BG', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' });
+      var d = function (s) { return dfmt.format(new Date(s + 'T00:00:00Z')); };
+      var btn = $('ics'); if (btn) btn.disabled = !list.length;
+      if (!list.length) return '<p>Изберете поне една отметка.</p>';
+      var next = list.filter(function (e) { return e.due >= today; })[0];
+      return (next ? head('Следващ срок', d(next.due)) + '<p style="margin:4px 0 14px"><b>' + esc(next.title) + '</b></p>' : '') +
+        '<table><thead><tr><th>Краен срок</th><th>Какво</th></tr></thead><tbody>' + list.map(function (e) {
+          return '<tr' + (e.due < today ? ' style="opacity:.5"' : '') + '><td class="n" style="text-align:left">' + d(e.due) + (e.shifted ? '<br><small>законово ' + d(e.legal) + '</small>' : '') + '</td><td><b>' + esc(e.title) + '</b><br><small>' + esc(e.detail) + '</small></td></tr>';
+        }).join('') + '</tbody></table>';
+    }
+  };
+
+  Array.prototype.forEach.call(document.querySelectorAll('form[data-calc]'), function (form) {
+    var name = form.getAttribute('data-calc'), out = form.querySelector('[data-out]');
+    var q = new URLSearchParams(location.search), fromUrl = {};
+    q.forEach(function (v, k) { fromUrl[k] = v; });
+    var saved = Object.keys(fromUrl).length ? fromUrl : (form.hasAttribute('data-nostore') ? null : load(name));
+    if (saved) write(form, saved);
+    function run() {
+      var v = read(form);
+      try { out.innerHTML = R[name](v); } catch (e) { out.innerHTML = '<p>Проверете въведените стойности.</p>'; }
+      if (!form.hasAttribute('data-nostore')) store(name, v);
+      if (pill) { var l = out.querySelector('.big-l'), b = out.querySelector('.big'); pill.innerHTML = l && b ? '<span><small>' + esc(l.textContent) + '</small></span><b>' + esc(b.textContent) + '</b>' : ''; }
+    }
+    var pill = null;
+    if (!form.classList.contains('mini')) {
+      pill = document.createElement('button'); pill.type = 'button'; pill.className = 'pill off'; pill.setAttribute('aria-label', 'Към резултата');
+      document.body.appendChild(pill);
+      pill.addEventListener('click', function () { out.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      if ('IntersectionObserver' in window) {
+        var seen = new IntersectionObserver(function (en) { pill.classList.toggle('off', en[0].isIntersecting); }, { threshold: 0.15 });
+        seen.observe(out);
+        window.addEventListener('input', function () { var r = out.getBoundingClientRect(); pill.classList.toggle('off', r.top < window.innerHeight && r.bottom > 0); });
+      }
+    }
+    form.addEventListener('input', run); form.addEventListener('change', run);
+    form.addEventListener('submit', function (e) { e.preventDefault(); run(); });
+    run();
+    var share = form.querySelector('[data-share]');
+    if (share) share.addEventListener('click', function () {
+      var url = location.origin + location.pathname + '?' + toQuery(read(form));
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast('Линкът е копиран'); }, function () { prompt('Копирайте линка:', url); });
+      else prompt('Копирайте линка:', url);
+    });
+    var pr = form.querySelector('[data-print]'); if (pr) pr.addEventListener('click', function () { window.print(); });
   });
 
-  bind($('f-samo'), function(){
-    var year=+val('year'), r=S.selfInsurance(+val('amount'),{year:year,withSickness:val('sick')});
-    $('out').innerHTML='<div class="big">'+eur(r.monthly)+' <small>на месец</small></div><table>'+rows([
-      ['Осигурителен доход'+(r.adjusted?' (коригиран до допустимите граници)':''),eur(r.base)],
-      ['Фонд „Пенсии“ (14,8%)',eur(r.parts.pension)],
-      ['Допълнително пенсионно (УПФ, 5%)',eur(r.parts.upf)],
-      ['Здравно осигуряване (8%)',eur(r.parts.health)],
-      ['Общо заболяване и майчинство (3,5%)',r.parts.sickness?eur(r.parts.sickness):'не е избрано'],
-      ['Общо на месец ('+fmt.format(r.rate)+'%)',eur(r.monthly),1],
-      ['Общо за година',eur(r.yearly),1]
-    ])+'</table>'+'<p class="updated">Допустим осигурителен доход за '+year+' г.: от '+eur(r.params.minSelfInsurable)+' до '+eur(r.params.maxInsurable)+' на месец.</p>'+draftNote(r.params);
-  });
-
-  bind($('f-svobodna'), function(){
-    var r=S.freelanceTax(+val('amount'),{npr:+val('npr'),contributions:+val('contrib')});
-    $('out').innerHTML='<div class="big">'+eur(r.tax)+' <small>годишен данък</small></div><table>'+rows([
-      ['Годишен доход',eur(r.income)],
-      ['Нормативно признати разходи ('+r.npr+'%)','−'+eur(r.expenses)],
-      ['Внесени осигуровки','−'+eur(r.contributions)],
-      ['Облагаем доход',eur(r.taxBase)],
-      ['Данък (10%)',eur(r.tax),1],
-      ['Остават ви след осигуровки и данък',eur(r.net),1],
-      ['Ефективна данъчна ставка',fmt.format(r.effectiveRate)+'%']
-    ])+'</table>';
-  });
-
-  bind($('f-dds'), function(){
-    var mode=radio('mode'), r=S.vat(+val('amount'),{rate:+val('rate'),mode:mode});
-    $('out').innerHTML='<div class="big">'+eur(mode==='remove'?r.net:r.gross)+' <small>'+(mode==='remove'?'сума без ДДС':'сума с ДДС')+'</small></div><table>'+rows([
-      ['Сума без ДДС',eur(r.net)],['ДДС ('+r.rate+'%)',eur(r.vat)],['Сума с ДДС',eur(r.gross),1]])+'</table>';
-  });
-
-  bind($('f-kredit'), function(){
-    var r=S.loan(+val('amount'),+val('rate'),+val('months'));
-    var sched=r.schedule.map(function(s){return '<tr><td>'+s.month+'</td><td class="n">'+fmt.format(s.payment)+'</td><td class="n">'+fmt.format(s.principal)+'</td><td class="n">'+fmt.format(s.interest)+'</td><td class="n">'+fmt.format(s.balance)+'</td></tr>';}).join('');
-    $('out').innerHTML='<div class="big">'+eur(r.payment)+' <small>месечна вноска</small></div><table>'+rows([
-      ['Обща лихва',eur(r.totalInterest)],['Общо платено',eur(r.totalPaid),1]])+'</table>'+
-      '<details><summary>Погасителен план</summary><div class="sched"><table><thead><tr><th>Месец</th><th class="n">Вноска</th><th class="n">Главница</th><th class="n">Лихва</th><th class="n">Остатък</th></tr></thead><tbody>'+sched+'</tbody></table></div></details>';
-  });
-
-  var KD = window.SmetkoDeadlines;
-  var BG_DATE = new Intl.DateTimeFormat('bg-BG',{weekday:'short',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
-  function bgDate(s){return BG_DATE.format(new Date(s+'T00:00:00Z'));}
-  var lastList = [];
-  bind($('f-kalendar'), function(){
-    var profs = Array.prototype.slice.call(document.querySelectorAll('input[name="prof"]:checked')).map(function(x){return x.value;});
-    lastList = KD.build(+val('year'), profs);
-    var today = new Date().toISOString().slice(0,10);
-    $('out').innerHTML = lastList.length ? '<table><thead><tr><th>Краен срок</th><th>Какво</th></tr></thead><tbody>' + lastList.map(function(e){
-      return '<tr'+(e.due<today?' style="opacity:.55"':'')+'><td style="white-space:nowrap">'+bgDate(e.due)+(e.shifted?'<br><small>(законово '+bgDate(e.legal)+', неработен ден)</small>':'')+'</td><td><b>'+e.title+'</b><br><small>'+e.detail+'</small></td></tr>';
-    }).join('') + '</tbody></table>' : '<p>Изберете поне едно описание по-горе.</p>';
-    $('ics').disabled = !lastList.length;
-  });
-  if ($('ics')) $('ics').addEventListener('click', function(){
-    var blob = new Blob([KD.toICS(lastList)], {type:'text/calendar;charset=utf-8'});
-    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'danachni-srokove-'+val('year')+'.ics';
-    document.body.appendChild(a); a.click(); setTimeout(function(){URL.revokeObjectURL(a.href); a.remove();}, 500);
+  var ics = $('ics');
+  if (ics) ics.addEventListener('click', function () {
+    var list = window.__smetkoList || []; if (!list.length) return;
+    var blob = new Blob([KD.toICS(list)], { type: 'text/calendar;charset=utf-8' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'danachni-srokove.ics';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    toast('Файлът е изтеглен. Отворете го, за да добавите сроковете.');
   });
 })();

@@ -129,8 +129,82 @@
     return { payment: payment, totalInterest: totalInterest, totalPaid: round2(P + totalInterest), schedule: schedule };
   }
 
+
+  var BGN_PER_EUR = 1.95583;
+  /** Лева ↔ евро по фиксирания курс 1,95583. */
+  function bgnEur(amount, dir) {
+    var a = Math.max(0, Number(amount) || 0);
+    return dir === 'eur2bgn' ? { from: round2(a), to: round2(a * BGN_PER_EUR), rate: BGN_PER_EUR }
+                             : { from: round2(a), to: round2(a / BGN_PER_EUR), rate: BGN_PER_EUR };
+  }
+
+  /** Болнични при общо заболяване (средно месечно бруто за последните 18 месеца). */
+  function sickPay(monthlyGross, workDays, opts) {
+    opts = opts || {};
+    var p = yearParams(opts.year);
+    var perMonth = Math.max(1, Number(opts.daysPerMonth) || 21);
+    var g = Math.max(0, Number(monthlyGross) || 0);
+    var d = Math.max(0, Math.round(Number(workDays) || 0));
+    var empDays = Math.min(d, 2), noiDays = Math.max(0, d - 2);
+    var empDaily = round2(g / perMonth * 0.70);
+    var insDaily = Math.min(g, p.maxInsurable) / perMonth;
+    var netDaily = round2(grossToNet(g, { year: opts.year }).net / perMonth);
+    var noiRaw = round2(insDaily * 0.80);
+    var noiDaily = Math.min(noiRaw, netDaily);
+    var employer = round2(empDaily * empDays), noi = round2(noiDaily * noiDays);
+    return { employerDays: empDays, employerDaily: empDaily, employer: employer,
+             noiDays: noiDays, noiDaily: noiDaily, noiCappedByNet: noiRaw > netDaily, noi: noi,
+             total: round2(employer + noi), lostVsNet: round2(netDaily * d - employer - noi), params: p };
+  }
+
+  // Обезщетение за втората година майчинство (до 2-годишна възраст на детето)
+  var SECOND_YEAR = { 2026: { full: 398.81, working: 199.41, draft: false }, 2027: { full: 450, working: 337.50, draft: true } };
+  /** Майчинство: 90% от средното бруто за 24 месеца, но не повече от нетото и не по-малко от МРЗ. */
+  function maternity(monthlyGross, opts) {
+    opts = opts || {};
+    var p = yearParams(opts.year);
+    var perMonth = Math.max(1, Number(opts.daysPerMonth) || 21);
+    var g = Math.max(0, Number(monthlyGross) || 0);
+    var base = Math.min(g, p.maxInsurable);
+    var raw = round2(base / perMonth * 0.90);
+    var netDaily = round2(grossToNet(g, { year: opts.year }).net / perMonth);
+    var minDaily = round2(p.minWage / perMonth);
+    var daily = Math.max(Math.min(raw, netDaily), minDaily);
+    var limit = daily === minDaily && raw < minDaily ? 'min' : (raw > netDaily ? 'net' : 'none');
+    return { daily: round2(daily), monthly: round2(daily * perMonth), limitedBy: limit,
+             secondYear: SECOND_YEAR[opts.year] || SECOND_YEAR[2027], params: p };
+  }
+
+  /** Данък върху наем за физическо лице: 10% признати разходи, 10% данък. */
+  function rentTax(monthlyRent, months) {
+    var r = Math.max(0, Number(monthlyRent) || 0), m = Math.max(0, Math.min(12, Math.round(Number(months) || 12)));
+    var annual = round2(r * m), expenses = round2(annual * 0.10), base = round2(annual - expenses), tax = round2(base * TAX_RATE);
+    var q = round2(r * 3 * 0.90 * TAX_RATE);
+    return { annual: annual, expenses: expenses, taxBase: base, tax: tax, net: round2(annual - tax),
+             quarterlyAdvance: q, effectiveRate: annual > 0 ? round2(tax / annual * 100) : 0 };
+  }
+
+  /** Спестявания със сложна лихва, месечно олихвяване и месечни вноски. */
+  function savings(initial, monthly, annualRatePct, years) {
+    var P = Math.max(0, Number(initial) || 0), c = Math.max(0, Number(monthly) || 0);
+    var n = Math.max(0, Math.round((Number(years) || 0) * 12)), r = Math.max(0, Number(annualRatePct) || 0) / 100 / 12;
+    var bal = P, byYear = [];
+    for (var i = 1; i <= n; i++) { bal = bal * (1 + r) + c; if (i % 12 === 0 || i === n) byYear.push({ month: i, balance: round2(bal), paid: round2(P + c * i) }); }
+    var paid = round2(P + c * n);
+    return { balance: round2(bal), paid: paid, interest: round2(bal - paid), byYear: byYear };
+  }
+
+  /** Проценти: x% от y; x е какъв % от y; промяна от a до b. */
+  function percent(mode, a, b) {
+    a = Number(a) || 0; b = Number(b) || 0;
+    if (mode === 'of') return round2(a / 100 * b);
+    if (mode === 'share') return b === 0 ? 0 : round2(a / b * 100);
+    return a === 0 ? 0 : round2((b - a) / a * 100);
+  }
+
   var api = { YEARS: YEARS, EMPLOYEE: EMPLOYEE, EMPLOYER: EMPLOYER, SELF: SELF, VAT_THRESHOLD: VAT_THRESHOLD,
               round2: round2, grossToNet: grossToNet, netToGross: netToGross, selfInsurance: selfInsurance,
-              freelanceTax: freelanceTax, vat: vat, loan: loan };
+              freelanceTax: freelanceTax, vat: vat, loan: loan, bgnEur: bgnEur, sickPay: sickPay, maternity: maternity,
+              SECOND_YEAR: SECOND_YEAR, rentTax: rentTax, savings: savings, percent: percent, BGN_PER_EUR: BGN_PER_EUR };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.Smetko = api;
 })(this);

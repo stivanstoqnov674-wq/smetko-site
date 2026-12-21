@@ -21,4 +21,13 @@ t('vat', () => { assert.deepStrictEqual(S.vat(100), {net:100, vat:20, gross:120,
   assert.strictEqual(S.vat(120,{mode:'remove'}).net, 100); assert.strictEqual(S.vat(109,{mode:'remove',rate:9}).net, 100); });
 t('loan', () => { const r = S.loan(10000, 6, 12); assert.strictEqual(r.payment, 860.66);
   assert.strictEqual(r.schedule[11].balance, 0); const z = S.loan(1200,0,12); assert.strictEqual(z.payment, 100); });
+t('bgn eur', () => { assert.strictEqual(S.bgnEur(1955.83).to, 1000); assert.strictEqual(S.bgnEur(100,'eur2bgn').to, 195.58); });
+t('sick example innovires', () => { const r = S.sickPay(1500, 7, {year:2026});
+  assert.strictEqual(r.employer, 100); assert.strictEqual(r.noiDaily, 55.43); assert.strictEqual(r.noi, 277.15); assert.strictEqual(r.total, 377.15); assert.ok(r.noiCappedByNet); });
+t('sick short', () => { const r = S.sickPay(1000, 1, {year:2027}); assert.strictEqual(r.noiDays, 0); assert.strictEqual(r.employerDays, 1); });
+t('maternity net cap', () => { const r = S.maternity(1500, {year:2026}); assert.strictEqual(r.daily, 55.43); assert.strictEqual(r.limitedBy, 'net'); });
+t('maternity min', () => { const r = S.maternity(300, {year:2027}); assert.strictEqual(r.daily, S.round2(660/21)); assert.strictEqual(r.limitedBy, 'min'); });
+t('rent', () => { const r = S.rentTax(1000, 12); assert.strictEqual(r.tax, 1080); assert.strictEqual(r.quarterlyAdvance, 270); assert.strictEqual(r.effectiveRate, 9); });
+t('savings', () => { const r = S.savings(1000, 0, 12, 1); assert.strictEqual(r.balance, 1126.83); const z = S.savings(0, 100, 0, 2); assert.strictEqual(z.balance, 2400); assert.strictEqual(z.byYear.length, 2); });
+t('percent', () => { assert.strictEqual(S.percent('of', 20, 150), 30); assert.strictEqual(S.percent('share', 30, 150), 20); assert.strictEqual(S.percent('change', 80, 100), 25); });
 console.log(n + ' tests passed');
