@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Генерира статичния сайт „Сметко“: python3 build.py
 Променливи: SITE_URL (адрес на сайта), ADS_HEAD (код на AdSense за <head>), PRODUCT_URL (линк за покупка на шаблона)."""
-import json, os, re, html, datetime
+import json, subprocess, os, re, html, datetime
 
 SITE_URL = os.environ.get("SITE_URL", "https://stivanstoqnov674-wq.github.io/smetko-site").rstrip("/")
 ADS_HEAD = os.environ.get("ADS_HEAD", "")
@@ -39,6 +39,19 @@ def money(id_, label, val, hint="", eur=True):
     return f'<div><label for="{id_}">{e(label)}</label>' + (f'<div class="money">{inp}</div>' if eur else inp) + (f'<div class="hint">{hint}</div>' if hint else "") + "</div>"
 def plain(id_, label, val, hint=""): return money(id_, label, val, hint, eur=False)
 
+# ---------- готови сметки за заплата ----------
+AMOUNTS = [660] + list(range(700, 3001, 50)) + list(range(3100, 5001, 100))
+_js = "const S=require('./assets/calc.js');console.log(JSON.stringify(%s.map(g=>{const a=S.grossToNet(g,{year:2027,tzpb:0.4}),b=S.grossToNet(g,{year:2026,tzpb:0.4});return {g,net:a.net,c:a.employeeContrib,tax:a.tax,er:a.employerContrib,total:a.totalCost,net26:b.net}})))" % json.dumps(AMOUNTS)
+SAL = json.loads(subprocess.run(["node", "-e", _js], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+def eur(x, d=2):
+    s = f"{x:,.{d}f}".replace(",", "\u00a0").replace(".", ",")
+    return s + "\u00a0€"
+POPULAR = [800, 1000, 1200, 1500, 2000, 2500, 3000]
+def popular_html():
+    return ('<div class="promo"><b>Готови сметки</b><p>' + " ".join(f'<a class="chip" href="/zaplata/{g}-evro-bruto/">{g} €</a>' for g in POPULAR) +
+            ' <a class="chip" href="/zaplata/tablica/">Цялата таблица →</a></p></div>')
+PROMO = ('<div class="promo"><b>Цялата година наведнъж</b><p>Excel шаблонът смята осигуровките, авансовия данък и годишната декларация от месечните ви приходи. '
+         '<a href="/shabloni/">Вижте шаблона за 9,90 € →</a></p></div>')
 # ---------- калкулатори ----------
 CALCS = [
  dict(slug="zaplata", calc="zaplata", group="Заплата и работа", nav="Заплата", short="Нетна заплата",
@@ -277,23 +290,56 @@ def hero(h1, lead, trail):
 
 SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>'
 PRINT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2"/><path d="M6 14h12v7H6z"/></svg>'
+FB_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 8h3V4h-3c-2.8 0-4.5 1.8-4.5 4.6V11H7v4h2.5v7h4v-7H16l.6-4h-3.1V8.9c0-.6.3-.9.5-.9z"/></svg>'
 def receipt(label, extra=""):
     return f"""<div class="receipt-wrap"><div class="receipt">{STAMP}<div class="rhead"><span>сметко · {e(label)}</span></div><div data-out aria-live="polite"></div>{extra}</div></div>"""
 
 def calc_card(name, label, fields, extra_actions=""):
     return f"""<form class="panel calc" data-calc="{name}" novalidate><div class="fields">{fields}</div>
-<div>{receipt(label)}<div class="actions"><button type="button" class="btn ghost" data-share>{SHARE_ICON}Копирай линк</button><button type="button" class="btn ghost" data-print>{PRINT_ICON}Принтирай</button>{extra_actions}</div></div></form>"""
+<div>{receipt(label)}<div class="actions"><button type="button" class="btn ghost" data-share>{SHARE_ICON}Сподели</button><button type="button" class="btn ghost" data-fb aria-label="Сподели във Facebook">{FB_ICON}Facebook</button><button type="button" class="btn ghost" data-print>{PRINT_ICON}Принтирай</button>{extra_actions}</div></div></form>"""
 
 # ---------- калкулатори ----------
 for c in CALCS:
     path = f"/{c['slug']}/"
     fh, fs = faq_html(c["faq"])
+    extra = ""
+    if c["slug"] in ("svobodna-profesia", "samoosiguryavane"): extra = PROMO
+    if c["slug"] == "zaplata": extra = popular_html()
     body = f"""<div class="wrap pull">{calc_card(c['calc'], c['short'].lower(), c['fields'])}
-<div class="content"><div class="prose"><h2>Как се смята</h2>{c['how']}{fh}{sources_html(c['src'])}{checked_html()}</div>{side(c['slug'])}</div></div>"""
+<div class="content"><div class="prose">{extra}<h2>Как се смята</h2>{c['how']}{fh}{sources_html(c['src'])}{checked_html()}</div>{side(c['slug'])}</div></div>"""
     app = {"@context":"https://schema.org","@type":"WebApplication","name":c["title"],"url":SITE_URL+path,"applicationCategory":"FinanceApplication",
            "operatingSystem":"Any","inLanguage":"bg","description":c["desc"],"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}
     page(path, c["title"], c["desc"], hero(c["h1"], c["lead"], [(c["short"], path)]), body, [app, fs, crumbs_schema([(c["short"], path)])],
          og=f"{c['slug']}.png", nav_active=path if any(path == n[0] for n in NAV) else None)
+
+# страници за всяка заплата
+def sal_rows(items):
+    return "".join(f'<tr><td><a href="/zaplata/{r["g"]}-evro-bruto/">{eur(r["g"], 0)}</a></td><td><b>{eur(r["net"])}</b></td><td>{eur(r["c"])}</td><td>{eur(r["tax"])}</td><td>{eur(r["total"])}</td></tr>' for r in items)
+SAL_HEAD = '<table class="sal"><thead><tr><th>Бруто</th><th>Нето</th><th>Осигуровки</th><th>Данък</th><th>Разход за фирмата</th></tr></thead><tbody>'
+zap = next(c for c in CALCS if c["slug"] == "zaplata")
+for i, r in enumerate(SAL):
+    g = r["g"]; path = f"/zaplata/{g}-evro-bruto/"
+    near = SAL[max(0, i - 3): i + 4]
+    diff = "" if abs(r["net26"] - r["net"]) < 0.005 else f' През 2026 г. същата заплата даваше {eur(r["net26"])} нето, защото таванът на осигурителния доход беше 2 300 €.'
+    title = f"{g} € бруто колко е нето през 2027 г."
+    h1 = f"{eur(g, 0)} бруто = {eur(r['net'])} на ръка"
+    lead = f"Сметка за 2027 г. по трудов договор. Сменете сумата, ако заплатата ви е друга."
+    fields = zap["fields"].replace('value="1500"', f'value="{g}"')
+    form = calc_card("zaplata", "нетна заплата", fields).replace('data-calc="zaplata"', 'data-calc="zaplata" data-nostore', 1)
+    q = f"Колко е нетната заплата при {g} € бруто през 2027 г.?"
+    a = (f"При брутна заплата {eur(g, 0)} през 2027 г. получавате {eur(r['net'])} на ръка. От заплатата се удържат {eur(r['c'])} осигуровки (13,78%) "
+         f"и {eur(r['tax'])} данък (10%). Работодателят плаща общо {eur(r['total'])}.")
+    body = f"""<div class="wrap pull">{form}
+<div class="content"><div class="prose"><h2>Сметката накратко</h2><p>{e(a)}{e(diff)}</p>
+<h2>Близки заплати</h2><div class="tw">{SAL_HEAD}{sal_rows(near)}</tbody></table></div>
+<p><a href="/zaplata/tablica/">Всички заплати от 660 € до 5 000 € →</a></p>{PROMO if g >= 1500 else ""}{checked_html()}</div>{side("zaplata")}</div></div>"""
+    faq = {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}}]}
+    page(path, title, a[:155], hero(h1, lead, [("Нетна заплата", "/zaplata/"), (f"{eur(g, 0)} бруто", path)]), body,
+         [faq, crumbs_schema([("Нетна заплата", "/zaplata/"), (f"{eur(g, 0)} бруто", path)])], og="zaplata.png")
+page("/zaplata/tablica/", "Таблица бруто нето заплата 2027", "Нетната заплата за 2027 г. при брутна заплата от 660 € до 5 000 €: осигуровки, данък и разход за работодателя.",
+     hero("Таблица: бруто и нето заплата 2027", "Всички суми от минималната заплата 660 € до 5 000 €. Натиснете сума за подробна сметка.", [("Нетна заплата", "/zaplata/"), ("Таблица", "/zaplata/tablica/")]),
+     f'<div class="wrap pull"><div class="panel"><div class="tw">{SAL_HEAD}{sal_rows(SAL)}</tbody></table></div><p class="fine-dark">Трудов договор, трета категория труд, вноска за трудова злополука 0,4%. Над 2 400 € осигуровките спират да растат (проект на бюджета на ДОО за 2027 г.).</p></div></div>',
+     [crumbs_schema([("Нетна заплата", "/zaplata/"), ("Таблица", "/zaplata/tablica/")])], og="zaplata.png")
 
 # ---------- данъчен календар ----------
 fh, fs = faq_html([("Какво става, ако срокът се падне в събота или празник?","Изтича в първия работен ден след това. Календарът отчита почивните дни и официалните празници за 2027 г., но не и допълнително обявените почивни дни."),

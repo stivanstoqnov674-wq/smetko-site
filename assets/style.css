@@ -168,3 +168,12 @@ footer.site a{color:#e3e8ff;text-decoration:none}footer.site a:hover{text-decora
 footer.site a.logo{display:inline-flex;gap:10px;color:#fff}
 h1,h2,h3{text-wrap:balance}p,li{text-wrap:pretty}
 @media (max-width:640px){.figures{grid-template-columns:repeat(2,minmax(0,1fr))}.figures div{padding:18px 12px 18px 0}.figures strong{font-size:30px}.figures span{font-size:14px}.figures div:last-child{grid-column:1/-1}}
+.promo{border:1.5px solid var(--cobalt);border-radius:14px;padding:16px 18px;margin:0 0 28px;background:color-mix(in srgb,var(--cobalt) 6%,transparent)}
+.promo b{display:block;font-size:17px;margin-bottom:4px}.promo p{margin:0;line-height:1.9}
+.chip{display:inline-block;padding:3px 11px;margin:0 4px 4px 0;border:1px solid var(--fieldline);border-radius:999px;text-decoration:none;font-weight:600;font-size:15px;color:var(--ink);line-height:1.6}
+.chip:hover{border-color:var(--cobalt);color:var(--cobalt)}
+.tw{overflow-x:auto;margin:0 0 12px}table.sal{font-variant-numeric:tabular-nums;min-width:520px}table.sal th{font-size:13px;color:var(--muted);font-weight:600}
+table.sal td:not(:first-child),table.sal th:not(:first-child){text-align:right}table.sal td a{font-weight:600}
+.fine-dark{color:var(--muted);font-size:14px;margin:12px 0 0}
+.actions .btn svg{width:18px;height:18px}
+@media (max-width:640px){table.sal{min-width:0;font-size:15px}table.sal th:nth-child(3),table.sal td:nth-child(3),table.sal th:nth-child(4),table.sal td:nth-child(4){display:none}}

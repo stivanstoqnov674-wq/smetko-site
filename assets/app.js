@@ -191,8 +191,14 @@
     var share = form.querySelector('[data-share]');
     if (share) share.addEventListener('click', function () {
       var url = location.origin + location.pathname + '?' + toQuery(read(form));
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { navigator.share({ title: document.title, url: url }).catch(function () {}); return; }
       if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast('Линкът е копиран'); }, function () { prompt('Копирайте линка:', url); });
       else prompt('Копирайте линка:', url);
+    });
+    var fb = form.querySelector('[data-fb]');
+    if (fb) fb.addEventListener('click', function () {
+      var url = location.origin + location.pathname + '?' + toQuery(read(form));
+      window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), 'fb', 'width=600,height=520,noopener');
     });
     var pr = form.querySelector('[data-print]'); if (pr) pr.addEventListener('click', function () { window.print(); });
   });
