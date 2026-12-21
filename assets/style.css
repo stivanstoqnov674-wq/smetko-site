@@ -51,12 +51,12 @@ nav.main a[aria-current]{background:#fff;color:var(--cobalt)}
 .big-l{font-size:15px;color:#525c78;font-weight:600;margin-bottom:2px}
 .big{font-size:clamp(38px,5vw,52px);font-weight:850;line-height:1.02;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--paper-ink)}
 .receipt table{font-family:var(--mono);font-size:14.5px}
-.receipt td{border-bottom:1px dashed #dfe2ec;padding:8px 0}
+.receipt td,.receipt th{border-bottom:1px dashed #dfe2ec;padding:8px 0}
 .receipt td.n{font-weight:600}
-.receipt tr.total td{border-top:1.5px solid var(--paper-ink);border-bottom:3px double var(--paper-ink);font-weight:800}
+.receipt tr.total td,.receipt tr.total th{border-top:1.5px solid var(--paper-ink);border-bottom:3px double var(--paper-ink);font-weight:800}
 .receipt .legend{color:#525c78}
 .receipt a{color:var(--cobalt)}
-.stamp{position:absolute;top:14px;right:16px;transform:rotate(-9deg);border:2px solid var(--red);color:var(--red);border-radius:8px;padding:4px 8px 3px;font-family:var(--mono);font-size:10.5px;line-height:1.25;font-weight:800;text-align:center;opacity:.82;pointer-events:none;mix-blend-mode:multiply;letter-spacing:.02em}
+.stamp{position:absolute;top:14px;right:16px;transform:rotate(-9deg);border:2px solid var(--red);color:var(--red);border-radius:8px;padding:4px 8px 3px;font-family:var(--mono);font-size:10.5px;line-height:1.25;font-weight:800;text-align:center;pointer-events:none;letter-spacing:.02em}
 .rfoot{margin-top:14px;font-family:var(--mono);font-size:12px;color:#7a829c;text-align:center}
 /* форми */
 .panel{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:26px}
@@ -134,9 +134,9 @@ details p{margin:10px 0 2px;color:var(--muted)}
 .figures sup{color:var(--red);font-size:.5em;vertical-align:super}
 .cal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;background:var(--red);color:#fff;border-radius:20px;padding:34px;margin-top:72px}
 .cal h2{font-size:clamp(26px,3vw,36px);margin:0 0 8px;letter-spacing:-.03em;line-height:1.1}
-.cal p{margin:0;color:#ffe2dd;font-size:18px}
+.cal p{margin:0;color:#fff;font-size:18px}
 .cal .days{font-size:clamp(56px,8vw,96px);font-weight:850;letter-spacing:-.05em;line-height:.9;text-align:right}
-.cal .days small{display:block;font-size:16px;font-weight:600;letter-spacing:0;color:#ffe2dd;margin-top:6px}
+.cal .days small{display:block;font-size:16px;font-weight:600;letter-spacing:0;color:#fff;margin-top:6px}
 .cal .btn{margin-top:18px}
 .guides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px}
 .guides a{display:block;text-decoration:none;color:var(--ink);padding:20px 0;border-top:2px solid var(--ink)}
@@ -149,7 +149,7 @@ details p{margin:10px 0 2px;color:var(--muted)}
 footer.site{background:var(--deep);color:#b7c0e6;margin-top:96px;padding:48px 0 36px;font-size:15px}
 footer.site a{color:#e3e8ff;text-decoration:none}footer.site a:hover{text-decoration:underline}
 .fcols{display:grid;grid-template-columns:1.3fr repeat(4,minmax(0,1fr));gap:28px}
-.fcols h4{color:#fff;margin:0 0 10px;font-size:14px}.fcols a{display:block;padding:4px 0}
+.fcols h3{color:#fff;margin:0 0 10px;font-size:14px}.fcols a{display:block;padding:4px 0}
 .fine{border-top:1px solid #26336b;margin-top:32px;padding-top:20px;font-size:14px;max-width:90ch}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--deep);color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:9}
 .toast.on{opacity:1;transform:translate(-50%,0)}
@@ -177,3 +177,18 @@ table.sal td:not(:first-child),table.sal th:not(:first-child){text-align:right}t
 .fine-dark{color:var(--muted);font-size:14px;margin:12px 0 0}
 .actions .btn svg{width:18px;height:18px}
 @media (max-width:640px){table.sal{min-width:0;font-size:15px}table.sal th:nth-child(3),table.sal td:nth-child(3),table.sal th:nth-child(4),table.sal td:nth-child(4){display:none}}
+.cmp{margin:16px 0 14px;display:grid;gap:12px}
+.cmp-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;font-size:15px}
+.cmp-row b{font-family:var(--mono);font-size:15px}
+.cmp-row i{grid-column:1/-1;display:block;height:12px;border-radius:3px;background:#e6e9f2;overflow:hidden}
+.cmp-row em{display:block;height:100%;transition:width .35s cubic-bezier(.2,.8,.2,1)}
+table.cmpt th{font-size:12.5px;color:#68718d;font-weight:600;text-align:right}table.cmpt td.n{font-size:14px}
+.finder{position:relative;max-width:520px;margin:0 0 22px}
+.finder svg{position:absolute;left:16px;top:50%;width:20px;height:20px;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.finder input{width:100%;font:inherit;font-size:17px;padding:14px 16px 14px 46px;border:1.5px solid var(--fieldline);border-radius:12px;background:var(--field);color:var(--ink)}
+.finder input:focus{outline:none;border-color:var(--cobalt);box-shadow:0 0 0 4px color-mix(in srgb,var(--cobalt) 18%,transparent)}
+.fempty{color:var(--muted)}.index [hidden]{display:none!important}
+table.cmpt tbody th{font-weight:400;text-align:left;font-size:14px;color:inherit}table.cmpt tr.total th{font-weight:700}
+.receipt table.cmpt th{font-family:var(--mono)}.receipt table.cmpt thead td{border-bottom:1.5px solid var(--paper-ink)}.receipt table.cmpt thead th{border-bottom:1.5px solid var(--paper-ink);padding-left:8px}
+@media (max-width:640px){.receipt table.cmpt td.n,.receipt table.cmpt tbody th{font-size:11.5px;letter-spacing:-.02em}.receipt table.cmpt thead th{font-size:10.5px;padding-left:4px}}
+.receipt table.cmpt td.n{padding-left:8px}

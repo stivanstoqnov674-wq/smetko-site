@@ -194,6 +194,74 @@
     return { balance: round2(bal), paid: paid, interest: round2(bal - paid), byYear: byYear };
   }
 
+
+  /** Граждански договор: 25% признати разходи, осигуровки върху 75% (чл. 4, ал. 3, т. 5 КСО), данък 10%. */
+  var CIVIL = { contractor: { pension: 8.78, health: 3.2 }, assignor: { pension: 11.02, health: 4.8 } };
+  function civilContract(fee, opts) {
+    opts = opts || {};
+    var p = yearParams(opts.year);
+    fee = Math.max(0, Number(fee) || 0);
+    var other = Math.max(0, Number(opts.otherBase) || 0);
+    var pensioner = !!opts.pensioner;
+    var ins = round2(fee * 0.75);
+    var room = Math.max(0, p.maxInsurable - other);
+    // без друго осигуряване вноски се дължат само ако осигурителният доход е поне една минимална заплата
+    var base = other > 0 ? Math.min(ins, room) : (ins >= p.minWage ? Math.min(ins, p.maxInsurable) : 0);
+    var rc = pensioner ? CIVIL.contractor.health : CIVIL.contractor.pension + CIVIL.contractor.health;
+    var ra = pensioner ? CIVIL.assignor.health : CIVIL.assignor.pension + CIVIL.assignor.health;
+    var contractor = round2(base * rc / 100), assignor = round2(base * ra / 100);
+    var taxable = Math.max(0, round2(ins - contractor));
+    var tax = round2(taxable * TAX_RATE);
+    var net = round2(fee - contractor - tax);
+    return { fee: round2(fee), expenses: round2(fee - ins), insurable: ins, base: round2(base), contractorRate: round2(rc), assignorRate: round2(ra),
+             contractor: contractor, assignor: assignor, taxable: taxable, tax: tax, net: net, totalCost: round2(fee + assignor),
+             belowThreshold: other === 0 && ins > 0 && ins < p.minWage, params: p };
+  }
+  /** Граждански договор от желана сума на ръка. */
+  function civilFromNet(net, opts) {
+    net = Math.max(0, Number(net) || 0);
+    var lo = net, hi = net * 2 + 10;
+    for (var i = 0; i < 60; i++) { var mid = (lo + hi) / 2; if (civilContract(mid, opts).net < net) lo = mid; else hi = mid; }
+    var g = Math.ceil(hi * 100) / 100;
+    while (g > 0.01 && civilContract(g - 0.01, opts).net >= net) g = round2(g - 0.01);
+    return civilContract(g, opts);
+  }
+
+  /** Данъчни облекчения за деца (чл. 22в, 22г, 22ж ЗДДФЛ). */
+  var CHILD_RELIEF = {
+    2026: { kids: [0, 3067.75, 6135.50, 9203.25], disabled: 6135.50, dev: [0, 0, 0, 0] },
+    2027: { kids: [0, 5000, 10000, 15000], disabled: 12000, dev: [0, 2000, 4000, 6000] }
+  };
+  function childRelief(opts) {
+    opts = opts || {};
+    var R = CHILD_RELIEF[opts.year] || CHILD_RELIEF[2027];
+    var n = Math.max(0, Math.min(3, Math.round(Number(opts.children) || 0)));
+    var dis = Math.max(0, Math.round(Number(opts.disabled) || 0));
+    var base = Math.max(0, Number(opts.annualBase) || 0);
+    var kids = R.kids[n], disabled = round2(dis * R.disabled);
+    var dev = Math.min(Math.max(0, Number(opts.devExpenses) || 0), R.dev[n]);
+    var total = round2(kids + disabled + dev);
+    var used = Math.min(total, base);
+    var saving = round2(used * TAX_RATE);
+    return { kids: kids, disabled: disabled, dev: round2(dev), devCap: R.dev[n], total: total, used: round2(used), unused: round2(total - used),
+             taxBefore: round2(base * TAX_RATE), taxAfter: round2((base - used) * TAX_RATE), saving: saving, monthly: round2(saving / 12) };
+  }
+
+  /** Една и съща месечна сума по трудов договор, граждански договор и като свободна професия. */
+  function compareForms(amount, opts) {
+    opts = opts || {};
+    var a = Math.max(0, Number(amount) || 0);
+    var emp = grossToNet(a, { year: opts.year, tzpb: 0.4 });
+    var civ = civilContract(a, { year: opts.year });
+    var si = selfInsurance(a * 0.75, { year: opts.year });
+    var ft = freelanceTax(a * 12, { npr: 25, contributions: si.yearly });
+    return {
+      employment: { net: emp.net, contrib: emp.employeeContrib, tax: emp.tax, cost: emp.totalCost },
+      civil: { net: civ.net, contrib: civ.contractor, tax: civ.tax, cost: civ.totalCost },
+      freelance: { net: round2(ft.net / 12), contrib: si.monthly, tax: round2(ft.tax / 12), cost: round2(a) }
+    };
+  }
+
   /** Проценти: x% от y; x е какъв % от y; промяна от a до b. */
   function percent(mode, a, b) {
     a = Number(a) || 0; b = Number(b) || 0;
@@ -205,6 +273,7 @@
   var api = { YEARS: YEARS, EMPLOYEE: EMPLOYEE, EMPLOYER: EMPLOYER, SELF: SELF, VAT_THRESHOLD: VAT_THRESHOLD,
               round2: round2, grossToNet: grossToNet, netToGross: netToGross, selfInsurance: selfInsurance,
               freelanceTax: freelanceTax, vat: vat, loan: loan, bgnEur: bgnEur, sickPay: sickPay, maternity: maternity,
-              SECOND_YEAR: SECOND_YEAR, rentTax: rentTax, savings: savings, percent: percent, BGN_PER_EUR: BGN_PER_EUR };
+              SECOND_YEAR: SECOND_YEAR, rentTax: rentTax, savings: savings, percent: percent, BGN_PER_EUR: BGN_PER_EUR,
+              CIVIL: CIVIL, civilContract: civilContract, civilFromNet: civilFromNet, CHILD_RELIEF: CHILD_RELIEF, childRelief: childRelief, compareForms: compareForms };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.Smetko = api;
 })(this);

@@ -87,6 +87,54 @@
         ['Общо на месец (' + pct(r.rate) + ')', eur(r.monthly), 1], ['Общо за година', eur(r.yearly), 1]]) + '</table>' +
         '<p class="hint">Допустим осигурителен доход за ' + v.year + ' г.: от ' + eur(r.params.minSelfInsurable) + ' до ' + eur(r.params.maxInsurable) + ' на месец.</p>' + draftNote(r.params);
     },
+    grazhdanski: function (v) {
+      var o = { year: +v.year, otherBase: num(v.other), pensioner: v.pens === '1' };
+      var r = v.mode === 'net' ? S.civilFromNet(num(v.amount), o) : S.civilContract(num(v.amount), o);
+      return (v.mode === 'net' ? head('Сума по договора', eur(r.fee)) : head('Получавате на ръка', eur(r.net))) +
+        bar([['На ръка', r.net, 'var(--net)'], ['Осигуровки', r.contractor, 'var(--contrib)'], ['Данък', r.tax, 'var(--tax)'], ['Осигуровки от възложителя', r.assignor, 'var(--er)']]) +
+        '<table>' + rows([
+          ['Сума по договора', eur(r.fee)],
+          ['Признати разходи (25%)', '−' + eur(r.expenses)],
+          ['Осигурителен доход' + (r.base < r.insurable && r.base > 0 ? ' (осигуряват се ' + eur(r.base) + ')' : ''), eur(r.insurable)],
+          ['Осигуровки на изпълнителя (' + pct(r.contractorRate) + ')', r.contractor ? '−' + eur(r.contractor) : 'няма'],
+          ['Облагаем доход', eur(r.taxable)],
+          ['Данък (10%)', '−' + eur(r.tax)],
+          ['Получавате на ръка', eur(r.net), 1],
+          ['Осигуровки от възложителя (' + pct(r.assignorRate) + ')', r.assignor ? eur(r.assignor) : 'няма'],
+          ['Общ разход за възложителя', eur(r.totalCost), 1]]) + '</table>' +
+        (r.belowThreshold ? '<div class="note">Осигурителният доход е под една минимална заплата (' + eur(r.params.minWage) + '), затова не се дължат осигуровки. Ако през месеца имате няколко граждански договора, сумите им се събират.</div>' : '') +
+        (num(v.other) >= r.params.maxInsurable ? '<div class="note">Вече сте осигурени на максималния доход, затова по договора не се дължат осигуровки.</div>' : '') + draftNote(r.params);
+    },
+    deca: function (v) {
+      var year = +v.year, g = S.grossToNet(num(v.salary), { year: year });
+      var annualBase = S.round2(g.taxable * 12);
+      var r = S.childRelief({ year: year, children: +v.kids, disabled: +v.dis, devExpenses: num(v.dev), annualBase: annualBase });
+      return head('Връщат ви / не плащате', eur(r.saving)) +
+        '<table>' + rows([
+          ['Годишна данъчна основа (от заплатата)', eur(annualBase)],
+          ['Облекчение за деца', eur(r.kids)],
+          ['Облекчение за дете с увреждане', r.disabled ? eur(r.disabled) : 'няма'],
+          ['Разходи за развитие на детето' + (r.devCap ? ' (до ' + eur(r.devCap) + ')' : ''), year === 2027 ? eur(r.dev) : 'не важи за 2026 г.'],
+          ['Общо приспадане от основата', eur(r.total)],
+          ['Данък без облекчения', eur(r.taxBefore)],
+          ['Данък с облекчения', eur(r.taxAfter)],
+          ['Спестявате за годината', eur(r.saving), 1],
+          ['Средно на месец', eur(r.monthly)]]) + '</table>' +
+        (r.unused > 0 ? '<div class="note">' + eur(r.unused) + ' от облекчението не се побират в основата ви. Неизползваната част може да ползва другият родител с неговата годишна декларация.</div>' : '') +
+        '<p class="hint">' + (year === 2026 ? 'За доходите от 2026 г. облекчението се иска с годишната декларация до 30 април 2027 г. или чрез работодателя.' : 'За 2027 г. може да го ползвате всеки месец чрез работодателя или наведнъж с декларацията през 2028 г.') + '</p>';
+    },
+    sravnenie: function (v) {
+      var c = S.compareForms(num(v.amount), { year: +v.year });
+      var list = [['Трудов договор', c.employment, 'var(--net)'], ['Граждански договор', c.civil, 'var(--contrib)'], ['Свободна професия', c.freelance, 'var(--tax)']];
+      var best = list.slice().sort(function (a, b) { return b[1].net - a[1].net; })[0];
+      var max = Math.max(c.employment.net, c.civil.net, c.freelance.net) || 1;
+      return head('Най-много остава при ' + best[0].toLowerCase(), eur(best[1].net)) +
+        '<div class="cmp">' + list.map(function (l) { return '<div class="cmp-row"><span>' + l[0] + '</span><b class="n">' + eur(l[1].net) + '</b><i><em style="width:' + (l[1].net / max * 100).toFixed(1) + '%;background:' + l[2] + '"></em></i></div>'; }).join('') + '</div>' +
+        '<table class="cmpt"><thead><tr><td></td><th>Трудов</th><th>Граждански</th><th>Свободна</th></tr></thead><tbody>' +
+        [['На ръка', 'net', 1], ['Осигуровки', 'contrib'], ['Данък', 'tax'], ['Струва на платеца', 'cost']].map(function (row) {
+          return '<tr' + (row[2] ? ' class="total"' : '') + '><th scope="row">' + row[0] + '</th>' + list.map(function (l) { return '<td class="n">' + fmt.format(l[1][row[1]]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>' +
+        '<p class="hint">Сумите са за месец, в евро. При свободна професия приемаме, че се осигурявате върху 75% от дохода и плащате данъка с годишната декларация.</p>';
+    },
     svobodna: function (v) {
       var r = S.freelanceTax(num(v.amount), { npr: +v.npr, contributions: num(v.contrib) });
       return head('Годишен данък', eur(r.tax)) +
@@ -176,7 +224,7 @@
     }
     var pill = null;
     if (!form.classList.contains('mini')) {
-      pill = document.createElement('button'); pill.type = 'button'; pill.className = 'pill off'; pill.setAttribute('aria-label', 'Към резултата');
+      pill = document.createElement('button'); pill.type = 'button'; pill.className = 'pill off'; pill.title = 'Към резултата';
       document.body.appendChild(pill);
       pill.addEventListener('click', function () { out.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       if ('IntersectionObserver' in window) {
@@ -201,6 +249,23 @@
       window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), 'fb', 'width=600,height=520,noopener');
     });
     var pr = form.querySelector('[data-print]'); if (pr) pr.addEventListener('click', function () { window.print(); });
+  });
+
+  // търсене в списъка с калкулатори
+  Array.prototype.forEach.call(document.querySelectorAll('[data-filter]'), function (inp) {
+    var box = inp.closest ? inp.parentNode.parentNode : document, idx = box.querySelector('.index'), empty = box.querySelector('.fempty');
+    if (!idx) return;
+    var norm = function (x) { return x.toLowerCase().replace(/ё/g, 'е').trim(); };
+    inp.addEventListener('input', function () {
+      var q = norm(inp.value), any = false;
+      Array.prototype.forEach.call(idx.children, function (g) {
+        var shown = 0;
+        Array.prototype.forEach.call(g.querySelectorAll('a'), function (a) { var ok = !q || norm(a.textContent).indexOf(q) >= 0; a.hidden = !ok; if (ok) shown++; });
+        g.hidden = shown === 0; if (shown) any = true;
+      });
+      if (empty) empty.hidden = any;
+    });
+    inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { var f = idx.querySelector('a:not([hidden])'); if (f) { ev.preventDefault(); location.href = f.href; } } });
   });
 
   // начална страница: следващ срок
