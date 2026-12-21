@@ -1,0 +1,24 @@
+const assert = require('assert');
+const S = require(process.argv[2] || '../assets/calc.js');
+let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name); };
+t('rates', () => { assert.strictEqual(S.round2(Object.values(S.EMPLOYEE).reduce((a,b)=>a+b)), 13.78);
+  assert.strictEqual(S.round2(Object.values(S.EMPLOYER).reduce((a,b)=>a+b)), 18.52); });
+t('gross 1000', () => { const r = S.grossToNet(1000, {year:2027});
+  assert.strictEqual(r.employeeContrib, 137.8); assert.strictEqual(r.tax, 86.22); assert.strictEqual(r.net, 775.98);
+  assert.strictEqual(r.employerContrib, 189.2); });
+t('cap 2027', () => { const r = S.grossToNet(5000, {year:2027});
+  assert.strictEqual(r.employeeContrib, 330.72); assert.strictEqual(r.tax, 466.93); });
+t('cap 2026', () => { assert.strictEqual(S.grossToNet(5000, {year:2026}).employeeContrib, 316.94); });
+t('min wage flag', () => { assert.ok(S.grossToNet(600,{year:2027}).belowMinWage); });
+t('net->gross roundtrip', () => { for (const net of [500, 775.98, 1234.56, 4000]) {
+  const r = S.netToGross(net, {year:2027}); assert.ok(r.net >= net && r.net - net < 0.02, net+' '+r.net); } });
+t('self min', () => { const r = S.selfInsurance(100, {year:2027}); assert.strictEqual(r.base, 660); assert.ok(r.adjusted);
+  assert.strictEqual(r.rate, 27.8); assert.strictEqual(r.monthly, 183.48); });
+t('self sickness', () => { assert.strictEqual(S.selfInsurance(1000, {year:2026, withSickness:true}).rate, 31.3); });
+t('freelance', () => { const r = S.freelanceTax(20000, {npr:25, contributions:2000});
+  assert.strictEqual(r.taxBase, 13000); assert.strictEqual(r.tax, 1300); assert.strictEqual(r.net, 16700); });
+t('vat', () => { assert.deepStrictEqual(S.vat(100), {net:100, vat:20, gross:120, rate:20});
+  assert.strictEqual(S.vat(120,{mode:'remove'}).net, 100); assert.strictEqual(S.vat(109,{mode:'remove',rate:9}).net, 100); });
+t('loan', () => { const r = S.loan(10000, 6, 12); assert.strictEqual(r.payment, 860.66);
+  assert.strictEqual(r.schedule[11].balance, 0); const z = S.loan(1200,0,12); assert.strictEqual(z.payment, 100); });
+console.log(n + ' tests passed');

@@ -1,0 +1,10 @@
+const assert = require('assert');
+const D = require(process.argv[2] || '../assets/deadlines.js');
+let n=0; const t=(s,f)=>{f();n++;console.log('ok',s);};
+t('weekend shift', ()=>{ assert.strictEqual(D.shift('2027-07-31'),'2027-08-02'); assert.strictEqual(D.shift('2027-06-30'),'2027-06-30'); });
+t('holiday chain', ()=>{ assert.strictEqual(D.shift('2027-04-30'),'2027-05-04'); });
+t('self 13 items', ()=>{ const l=D.build(2027,['self']); assert.strictEqual(l.length,13); assert.strictEqual(l[0].due,'2027-01-25'); });
+t('freelance', ()=>{ const l=D.build(2027,['freelance']); assert.strictEqual(l.length,5); assert.ok(l.every(x=>x.due>=x.legal)); });
+t('vat sorted', ()=>{ const l=D.build(2027,['vat','company']); for(let i=1;i<l.length;i++) assert.ok(l[i-1].due<=l[i].due); });
+t('ics', ()=>{ const s=D.toICS(D.build(2027,['self','vat'])); assert.ok(s.startsWith('BEGIN:VCALENDAR')); assert.strictEqual((s.match(/BEGIN:VEVENT/g)||[]).length,26); assert.ok(s.includes('TRIGGER:-P3D')); });
+console.log(n+' tests passed');
