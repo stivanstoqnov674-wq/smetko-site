@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var S = window.Smetko, KD = window.SmetkoDeadlines;
-  var fmt = new Intl.NumberFormat('bg-BG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  var fmt = new Intl.NumberFormat('bg-BG', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
   function eur(x) { return fmt.format(x) + '\u00a0€'; }
   function bgn(x) { return fmt.format(x) + '\u00a0лв.'; }
   function pct(x) { return fmt.format(x) + '%'; }
@@ -44,6 +44,21 @@
       '<div class="legend">' + parts.map(function (p) { return '<span><b style="background:' + p[2] + '"></b>' + p[0] + ' ' + Math.round(p[1] / total * 100) + '%</span>'; }).join('') + '</div>';
   }
   function draftNote(p) { return p && p.draft ? '<div class="note">' + esc(p.note) + '</div>' : ''; }
+
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Плавно превърта голямото число от старата към новата стойност. */
+  function countUp(el, from) {
+    if (!el) return null;
+    var text = el.textContent, m = text.match(/-?[\d\s\u00a0]+(,\d+)?/);
+    if (!m) return null;
+    var to = num(m[0]); if (reduce || from === null || from === to || !isFinite(from)) return to;
+    var pre = text.slice(0, m.index), post = text.slice(m.index + m[0].length), dec = (m[1] || '').length - 1;
+    var nf = new Intl.NumberFormat('bg-BG', { minimumFractionDigits: Math.max(0, dec), maximumFractionDigits: Math.max(0, dec), useGrouping: 'always' });
+    var t0 = null, dur = 380;
+    function step(t) { if (t0 === null) t0 = t; var k = Math.min(1, (t - t0) / dur); k = 1 - Math.pow(1 - k, 3);
+      el.textContent = pre + nf.format(from + (to - from) * k) + post; if (k < 1) requestAnimationFrame(step); }
+    requestAnimationFrame(step); return to;
+  }
 
   var R = {
     zaplata: function (v) {
@@ -151,9 +166,11 @@
     q.forEach(function (v, k) { fromUrl[k] = v; });
     var saved = Object.keys(fromUrl).length ? fromUrl : (form.hasAttribute('data-nostore') ? null : load(name));
     if (saved) write(form, saved);
+    var prevBig = null;
     function run() {
       var v = read(form);
       try { out.innerHTML = R[name](v); } catch (e) { out.innerHTML = '<p>Проверете въведените стойности.</p>'; }
+      prevBig = countUp(out.querySelector('.big'), prevBig);
       if (!form.hasAttribute('data-nostore')) store(name, v);
       if (pill) { var l = out.querySelector('.big-l'), b = out.querySelector('.big'); pill.innerHTML = l && b ? '<span><small>' + esc(l.textContent) + '</small></span><b>' + esc(b.textContent) + '</b>' : ''; }
     }
@@ -179,6 +196,20 @@
     });
     var pr = form.querySelector('[data-print]'); if (pr) pr.addEventListener('click', function () { window.print(); });
   });
+
+  // начална страница: следващ срок
+  var nd = document.querySelector('[data-next-days]');
+  if (nd && KD) {
+    var now = new Date(), todayIso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    var all = KD.build(2027, ['self', 'freelance', 'vat', 'et', 'company']).filter(function (x) { return x.due >= todayIso; });
+    if (all.length) {
+      var n = all[0], diff = Math.round((Date.UTC(+n.due.slice(0, 4), +n.due.slice(5, 7) - 1, +n.due.slice(8, 10)) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+      var df = new Intl.DateTimeFormat('bg-BG', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(n.due + 'T00:00:00Z'));
+      nd.innerHTML = (diff === 0 ? 'Днес' : diff + '<small>' + (diff === 1 ? 'ден' : 'дни') + ' до ' + df + '</small>');
+      var tt = document.querySelector('[data-next-title]'), ts = document.querySelector('[data-next-sub]');
+      if (tt) tt.textContent = n.title; if (ts) ts.textContent = n.detail;
+    }
+  }
 
   var ics = $('ics');
   if (ics) ics.addEventListener('click', function () {
