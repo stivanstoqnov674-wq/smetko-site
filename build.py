@@ -3,7 +3,7 @@
 Сменете SITE_URL с истинския домейн преди публикуване."""
 import json, os, html, datetime
 
-SITE_URL = os.environ.get("SITE_URL", "https://smetko.eu")
+SITE_URL = os.environ.get("SITE_URL", "https://stivanstoqnov674-wq.github.io/smetko-site")
 BRAND = "Сметко"
 UPDATED = "21.12.2026"
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -58,8 +58,20 @@ def page(path, title, desc, body, schema=None, crumbs=None):
     out = os.path.join(ROOT, path.strip("/"), "index.html") if path != "/404.html" else os.path.join(ROOT, "404.html")
     if path == "/": out = os.path.join(ROOT, "index.html")
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f: f.write(doc)
+    with open(out, "w", encoding="utf-8") as f: f.write(relativize(doc, path))
     return path
+
+def relativize(doc, path):
+    """Прави вътрешните връзки относителни, за да работи сайтът и в подпапка (напр. GitHub Pages)."""
+    import re
+    depth = 0 if path in ("/", "/404.html") else path.strip("/").count("/") + 1
+    prefix = "../" * depth if depth else "./"
+    def fix(m):
+        attr, target = m.group(1), m.group(2)
+        if target.startswith("//"): return m.group(0)
+        rel = prefix + target.lstrip("/")
+        return f'{attr}="{rel}"'
+    return re.sub(r'(href|src)="(/[^"]*)"', fix, doc)
 
 def faq_block(items):
     h = "<h2>Често задавани въпроси</h2>" + "".join(f"<details><summary>{e(q)}</summary><p>{a}</p></details>" for q, a in items)
