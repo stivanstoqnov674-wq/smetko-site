@@ -2,8 +2,8 @@
 (function (root) {
   'use strict';
 
-  // Параметри по години. Източници: ПМС № 235/29.10.2026 (МРЗ 2027), Закон за бюджета на ДОО,
-  // КСО, ЗЗО, ЗДДФЛ. Стойностите с draft:true са по проектобюджета и трябва да се проверят при обнародване.
+  // Параметри по години. Източници: ПМС № 235/29.10.2026 (МРЗ 2027), Закон за бюджета на ДОО за 2027 г.
+  // (ДВ, бр. 115/22.12.2026), КСО, ЗЗО, ЗДДФЛ. Ако нова година е още по проект: draft:true и note с обяснение.
   var YEARS = {
     2026: {
       minWage: 620.20, maxInsurable: 2300, minSelfInsurable: 620.20,
@@ -11,7 +11,7 @@
     },
     2027: {
       minWage: 660, maxInsurable: 2400, minSelfInsurable: 660,
-      draft: true, note: 'МРЗ 660 € е окончателна (ПМС № 235). Максималният осигурителен доход 2 400 € и минималният за самоосигуряващи се 660 € са по проекта на бюджета на ДОО за 2027 г.'
+      draft: false, note: 'Стойности в сила от 01.01.2027 г.'
     }
   };
 
@@ -59,6 +59,7 @@
     var g = Math.ceil(hi * 100) / 100;
     // най-малкото бруто, което дава поне желаното нето
     while (g > 0.01 && grossToNet(g - 0.01, opts).net >= net) g = round2(g - 0.01);
+    while (grossToNet(g, opts).net < round2(net)) g = round2(g + 0.01); // закръгленията могат да отместят резултата с цент
     return grossToNet(g, opts);
   }
 
@@ -81,6 +82,25 @@
              monthly: total, yearly: round2(total * 12), params: p };
   }
 
+  /**
+   * Свободна професия за цяла година. Окончателният осигурителен доход е облагаемият доход след признатите разходи,
+   * разделен на 12, между минимума и максимума (чл. 6, ал. 9 КСО). През годината се внася поне върху минимума,
+   * а разликата се доплаща с годишната декларация. otherBase: месечен осигурителен доход по трудов договор.
+   */
+  function freelanceYear(annualIncome, opts) {
+    opts = opts || {};
+    var p = yearParams(opts.year), npr = opts.npr == null ? 25 : Number(opts.npr);
+    var income = Math.max(0, Number(annualIncome) || 0), other = Math.max(0, Number(opts.otherBase) || 0);
+    var room = Math.max(0, p.maxInsurable - other), rate = round2(SELF.pension + SELF.upf + SELF.health);
+    var monthlyProfit = income * (1 - npr / 100) / 12;
+    var base = income > 0 ? round2(Math.min(Math.max(monthlyProfit, p.minSelfInsurable), room)) : 0;
+    var minBase = income > 0 ? Math.min(p.minSelfInsurable, room) : 0;
+    var contributions = round2(base * 12 * rate / 100), advance = round2(round2(minBase * rate / 100) * 12);
+    var t = freelanceTax(income, { npr: npr, contributions: contributions });
+    t.insurable = base; t.rate = rate; t.advance = advance; t.topUp = Math.max(0, round2(contributions - advance)); t.params = p;
+    return t;
+  }
+
   /** Годишен данък при свободна професия / граждански договор / авторски. */
   function freelanceTax(annualIncome, opts) {
     opts = opts || {};
@@ -99,7 +119,7 @@
   /** ДДС: добавяне или изваждане. */
   function vat(amount, opts) {
     opts = opts || {};
-    var rate = opts.rate == null ? 20 : Number(opts.rate);
+    var rate = opts.rate == null ? 20 : Math.max(0, Number(opts.rate) || 0);
     var a = Math.max(0, Number(amount) || 0);
     if (opts.mode === 'remove') {
       var netv = round2(a / (1 + rate / 100));
@@ -114,8 +134,8 @@
   /** Месечна вноска по кредит (анюитет). */
   function loan(principal, annualRatePct, months) {
     var P = Math.max(0, Number(principal) || 0);
-    var n = Math.max(1, Math.round(Number(months) || 1));
-    var r = Math.max(0, Number(annualRatePct) || 0) / 100 / 12;
+    var n = Math.min(600, Math.max(1, Math.round(Number(months) || 1)));
+    var r = Math.min(100, Math.max(0, Number(annualRatePct) || 0)) / 100 / 12;
     var payment = r === 0 ? P / n : P * r / (1 - Math.pow(1 + r, -n));
     payment = round2(payment);
     var schedule = [], bal = P, totalInterest = 0;
@@ -158,7 +178,7 @@
   }
 
   // Обезщетение за втората година майчинство (до 2-годишна възраст на детето)
-  var SECOND_YEAR = { 2026: { full: 398.81, working: 199.41, draft: false }, 2027: { full: 450, working: 337.50, draft: true } };
+  var SECOND_YEAR = { 2026: { full: 398.81, working: 199.41, draft: false }, 2027: { full: 450, working: 337.50, draft: false } };
   /** Майчинство: 90% от средното бруто за 24 месеца, но не повече от нетото и не по-малко от МРЗ. */
   function maternity(monthlyGross, opts) {
     opts = opts || {};
@@ -177,17 +197,17 @@
 
   /** Данък върху наем за физическо лице: 10% признати разходи, 10% данък. */
   function rentTax(monthlyRent, months) {
-    var r = Math.max(0, Number(monthlyRent) || 0), m = Math.max(0, Math.min(12, Math.round(Number(months) || 12)));
+    var r = Math.max(0, Number(monthlyRent) || 0), m = Math.max(0, Math.min(12, months == null ? 12 : Math.round(Number(months) || 0)));
     var annual = round2(r * m), expenses = round2(annual * 0.10), base = round2(annual - expenses), tax = round2(base * TAX_RATE);
     var q = round2(r * 3 * 0.90 * TAX_RATE);
-    return { annual: annual, expenses: expenses, taxBase: base, tax: tax, net: round2(annual - tax),
+    return { months: m, annual: annual, expenses: expenses, taxBase: base, tax: tax, net: round2(annual - tax),
              quarterlyAdvance: q, effectiveRate: annual > 0 ? round2(tax / annual * 100) : 0 };
   }
 
   /** Спестявания със сложна лихва, месечно олихвяване и месечни вноски. */
   function savings(initial, monthly, annualRatePct, years) {
     var P = Math.max(0, Number(initial) || 0), c = Math.max(0, Number(monthly) || 0);
-    var n = Math.max(0, Math.round((Number(years) || 0) * 12)), r = Math.max(0, Number(annualRatePct) || 0) / 100 / 12;
+    var n = Math.max(0, Math.min(720, Math.round((Number(years) || 0) * 12))), r = Math.min(100, Math.max(0, Number(annualRatePct) || 0)) / 100 / 12;
     var bal = P, byYear = [];
     for (var i = 1; i <= n; i++) { bal = bal * (1 + r) + c; if (i % 12 === 0 || i === n) byYear.push({ month: i, balance: round2(bal), paid: round2(P + c * i) }); }
     var paid = round2(P + c * n);
@@ -220,10 +240,14 @@
   /** Граждански договор от желана сума на ръка. */
   function civilFromNet(net, opts) {
     net = Math.max(0, Number(net) || 0);
+    // под прага не се дължат осигуровки и нетото е 92,5% от сумата; над прага пада рязко, затова първо пробваме отдолу
+    var low = civilContract(Math.ceil(round2(net / 0.925 * 100)) / 100, opts);
+    if (low.belowThreshold && low.net >= net) return low;
     var lo = net, hi = net * 2 + 10;
     for (var i = 0; i < 60; i++) { var mid = (lo + hi) / 2; if (civilContract(mid, opts).net < net) lo = mid; else hi = mid; }
     var g = Math.ceil(hi * 100) / 100;
     while (g > 0.01 && civilContract(g - 0.01, opts).net >= net) g = round2(g - 0.01);
+    while (civilContract(g, opts).net < round2(net)) g = round2(g + 0.01); // закръгленията могат да отместят резултата с цент
     return civilContract(g, opts);
   }
 
@@ -236,7 +260,7 @@
     opts = opts || {};
     var R = CHILD_RELIEF[opts.year] || CHILD_RELIEF[2027];
     var n = Math.max(0, Math.min(3, Math.round(Number(opts.children) || 0)));
-    var dis = Math.max(0, Math.round(Number(opts.disabled) || 0));
+    var dis = Math.max(0, Math.min(Number(opts.children) >= 3 ? 9 : n, Math.round(Number(opts.disabled) || 0)));
     var base = Math.max(0, Number(opts.annualBase) || 0);
     var kids = R.kids[n], disabled = round2(dis * R.disabled);
     var dev = Math.min(Math.max(0, Number(opts.devExpenses) || 0), R.dev[n]);
@@ -266,13 +290,13 @@
   function percent(mode, a, b) {
     a = Number(a) || 0; b = Number(b) || 0;
     if (mode === 'of') return round2(a / 100 * b);
-    if (mode === 'share') return b === 0 ? 0 : round2(a / b * 100);
-    return a === 0 ? 0 : round2((b - a) / a * 100);
+    if (mode === 'share') return b === 0 ? null : round2(a / b * 100);
+    return a === 0 ? null : round2((b - a) / a * 100);
   }
 
   var api = { YEARS: YEARS, EMPLOYEE: EMPLOYEE, EMPLOYER: EMPLOYER, SELF: SELF, VAT_THRESHOLD: VAT_THRESHOLD,
               round2: round2, grossToNet: grossToNet, netToGross: netToGross, selfInsurance: selfInsurance,
-              freelanceTax: freelanceTax, vat: vat, loan: loan, bgnEur: bgnEur, sickPay: sickPay, maternity: maternity,
+              freelanceTax: freelanceTax, freelanceYear: freelanceYear, vat: vat, loan: loan, bgnEur: bgnEur, sickPay: sickPay, maternity: maternity,
               SECOND_YEAR: SECOND_YEAR, rentTax: rentTax, savings: savings, percent: percent, BGN_PER_EUR: BGN_PER_EUR,
               CIVIL: CIVIL, civilContract: civilContract, civilFromNet: civilFromNet, CHILD_RELIEF: CHILD_RELIEF, childRelief: childRelief, compareForms: compareForms };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.Smetko = api;

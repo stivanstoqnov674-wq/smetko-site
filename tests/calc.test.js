@@ -45,4 +45,28 @@ t('child relief 2027', () => { const r = S.childRelief({year:2027, children:2, a
 t('child relief 2026', () => { const r = S.childRelief({year:2026, children:1, annualBase:20000}); assert.strictEqual(r.saving, 306.78); assert.strictEqual(r.dev, 0); });
 t('compare forms', () => { const c = S.compareForms(1500, {year:2027}); assert.strictEqual(c.employment.net, 1163.97);
   assert.strictEqual(c.civil.net, S.civilContract(1500,{year:2027}).net); assert.strictEqual(c.freelance.contrib, 312.75); });
+t('2027 budget is final', () => { assert.strictEqual(S.YEARS[2027].draft, false); assert.strictEqual(S.SECOND_YEAR[2027].draft, false); });
+t('freelance year with final contributions', () => { const r = S.freelanceYear(24000, {npr:25, year:2027});
+  assert.strictEqual(r.insurable, 1500); assert.strictEqual(r.contributions, 5004); assert.strictEqual(r.tax, 1299.6); assert.strictEqual(r.net, 17696.4);
+  assert.strictEqual(r.advance, 2201.76); assert.strictEqual(r.topUp, 2802.24); });
+t('freelance year example innovires (1200/month)', () => { assert.strictEqual(S.freelanceYear(19200, {npr:25, year:2027}).contributions, 4003.2); });
+t('freelance year limits', () => { assert.strictEqual(S.freelanceYear(6000, {npr:25}).insurable, 660); assert.strictEqual(S.freelanceYear(100000, {npr:25}).insurable, 2400);
+  assert.strictEqual(S.freelanceYear(24000, {npr:25, otherBase:2000}).insurable, 400); assert.strictEqual(S.freelanceYear(24000, {npr:25, otherBase:3000}).contributions, 0);
+  assert.strictEqual(S.freelanceYear(0, {}).contributions, 0); });
+t('civil from net picks smallest fee', () => { const r = S.civilFromNet(780, {year:2027}); assert.ok(r.belowThreshold); assert.strictEqual(r.fee, 843.25); assert.ok(r.net >= 780);
+  for (let x = 1; x < 3500; x += 7.13) { const q = S.civilFromNet(x, {year:2027}); assert.ok(q.net >= x - 1e-9 && q.net - x < 0.03, x + ' ' + q.net); } });
+t('net to gross sweep', () => { for (const y of [2026, 2027]) for (let x = 1; x < 6000; x += 17.37) { const q = S.netToGross(x, {year:y}); assert.ok(q.net >= x - 1e-9 && q.net - x < 0.02); } });
+t('payslip adds up', () => { for (let g = 0; g < 6000; g += 13.37) { const r = S.grossToNet(g, {year:2027}); assert.strictEqual(S.round2(r.net + r.employeeContrib + r.tax), S.round2(g)); assert.strictEqual(S.round2(r.gross + r.employerContrib), r.totalCost); } });
+t('bad input never breaks', () => { for (const x of [-5, NaN, undefined, null, '', 'abc', 0, 1e12]) for (const f of [v=>S.grossToNet(v,{}), v=>S.netToGross(v === 1e12 ? 0 : v,{}), v=>S.selfInsurance(v,{}), v=>S.freelanceYear(v,{}), v=>S.civilContract(v,{}), v=>S.sickPay(v,v === 1e12 ? 1 : v,{}), v=>S.maternity(v,{}), v=>S.rentTax(v,v), v=>S.loan(v,v,v), v=>S.savings(v,1,1,v), v=>S.childRelief({annualBase:v, children:v, disabled:v}), v=>S.compareForms(v,{}), v=>S.vat(v,{})])
+  JSON.stringify(f(x), (k, z) => { if (typeof z === 'number') assert.ok(!Number.isNaN(z), f + ' ' + x + ' ' + k); return z; }); });
+t('loan paid back exactly', () => { for (const [p, r, m] of [[10000,6,60],[250000,2.8,360],[999.99,19.9,7],[100,0,3]]) { const q = S.loan(p,r,m); assert.strictEqual(S.round2(q.schedule.reduce((a,x)=>a+x.principal,0)), p); assert.strictEqual(q.schedule.length, m); } });
+t('percent by zero', () => { assert.strictEqual(S.percent('change', 0, 5), null); assert.strictEqual(S.percent('share', 5, 0), null); });
+t('disabled children not more than children', () => { assert.strictEqual(S.childRelief({year:2027, children:1, disabled:2, annualBase:90000}).disabled, 12000); });
+t('second year maternity', () => { assert.strictEqual(S.SECOND_YEAR[2026].working, 199.41); assert.strictEqual(S.SECOND_YEAR[2027].working, S.round2(450 * .75)); });
+
+const V = require('../assets/render.js');
+t('money input', () => { for (const [a, b] of [['1500',1500],['1 500',1500],['1500,50',1500.5],['1.500,50',1500.5],['1,500.50',1500.5],['1.500',1500],['12.5',12.5],['0.125',0.125],['-5',0],['abc',0],['',0],['2 000 €',2000],['1000лв.',1000]]) assert.strictEqual(V.num(a), b, a); });
+t('every receipt renders clean', () => { const base = {year:'2027', mode:'gross', tzpb:'0.4', npr:'25', kids:'2', dis:'0', pens:'0', dpm:'21', prof:['self','vat']};
+  for (const name of Object.keys(V.R)) for (const mode of ['gross','net','fee','add','remove','of','share','change','bgn2eur','eur2bgn']) for (const x of ['', '0', '1', '1500', '99999999', '-3', 'я'])
+    { const h = V.R[name]({...base, mode, amount:x, salary:x, days:x, months:x, rate:x, years:x, a:x, b:x, initial:x, monthly:x, other:x, dev:x}); assert.ok(!/NaN|undefined|null|Infinity|−-/.test(h), name + ' ' + mode + ' ' + x); } });
 console.log(n + ' tests passed');
